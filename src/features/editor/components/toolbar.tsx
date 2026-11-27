@@ -38,6 +38,7 @@ import { WorkspaceSwitcher } from './workspace-switcher'
 import { WhatsNewDialog } from './whats-new-dialog'
 import { FormatChip } from './format-panel/format-chip'
 import { CutSwitcher } from './cuts/cut-switcher'
+import { AgentProjectSwitcher } from './cuts/agent-project-switcher'
 import { hasUnseenChangelog } from './whats-new-seen'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
 import { cn } from '@/shared/ui/cn'
@@ -465,6 +466,12 @@ export const Toolbar = memo(function Toolbar({
         <CutSwitcher
           projectId={projectId}
           canvas={{ width: project.width, height: project.height }}
+          compact={concise}
+          onSave={handleSave}
+        />
+        <AgentProjectSwitcher
+          projectId={projectId}
+          projectName={project?.name || t('common.untitledProject')}
           compact={concise}
           onSave={handleSave}
         />

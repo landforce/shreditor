@@ -91,6 +91,12 @@ export interface CutPublish {
   endedAt: string
 }
 
+let followEnabled: () => boolean = () => true
+/** Wired by the agent-projects store, which owns the setting (no import cycle). */
+export function setCutFollowGate(gate: () => boolean): void {
+  followEnabled = gate
+}
+
 const isCutPublish = (value: unknown): value is CutPublish =>
   typeof (value as CutPublish | null)?.projectId === 'string' &&
   typeof (value as CutPublish).endedAt === 'string'
@@ -111,7 +117,9 @@ export function receiveCutPublish(value: unknown): void {
   const at = Date.parse(value.endedAt)
   if (!siblingCutIds().includes(value.projectId) || !(at > useCutsStore.getState().followAfter))
     return
-  useCutsStore.setState({ follow: value, followAfter: at })
+  useCutsStore.setState({ followAfter: at })
+  // "Follow agent publishes" off: the cut keeps its "new pass" mark, the editor stays put.
+  if (followEnabled()) useCutsStore.setState({ follow: value })
 }
 
 /** Load the open project's cuts; re-read them on focus and poll for new passes. */

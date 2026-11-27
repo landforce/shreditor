@@ -68,6 +68,16 @@
       "count_one": "{{count}} cut",
       "count_other": "{{count}} cuts",
       "open": "Open cut {{label}}"
+    },
+    "agentProjects": {
+      "label": "Videos",
+      "title": "Agent's videos (last 24 h)",
+      "open_one": "{{count}} video the agent is editing. Switch videos",
+      "open_other": "{{count}} videos the agent is editing. Switch videos",
+      "working": "working",
+      "freshAria": "Another video has a new pass",
+      "follow": "Follow agent publishes",
+      "followed": "Switched to “{{name}}”: the agent published a pass there"
     }
   }
 }

@@ -59,3 +59,38 @@ test('reports without ids are rejected', () => {
   const store = createEditorStateStore(clock())
   assert.throws(() => store.report({ projectId: 'p1' }), /required/)
 })
+
+test('a heartbeat gets the newest publish into the cuts and the other projects it lists', async () => {
+  const { createEditorStateRoutes } = await import('./editor-state.mjs')
+  const { writeActivity } = await import('./agent-activity.mjs')
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-state-'))
+  try {
+    const published = (label, endedAt) => ({ state: 'idle', ended: 'published', label, endedAt })
+    writeActivity(root, 'hook', published('Hook pass', '2026-11-26T10:00:00.000Z'))
+    writeActivity(root, 'video2', published('Video 2 pass', '2026-11-26T11:00:00.000Z'))
+    writeActivity(root, 'video3', published('Video 3 pass', '2026-11-26T12:00:00.000Z'))
+    let reply = null
+    const routes = createEditorStateRoutes({
+      resolveInside: (base, rel) => path.join(base, rel),
+      sendJson: (_res, _status, body) => (reply = body),
+      readBody: async (req) => Buffer.from(JSON.stringify(req.body)),
+    })
+    const body = { projectId: 'main', tabId: 't1', cuts: ['hook'], projects: ['video2', 'video3'] }
+    await routes({ body }, {}, { route: 'POST editor-state', root, url: new URL('http://x/') })
+    assert.equal(reply.cutPublish.projectId, 'hook')
+    assert.equal(reply.agentPublish.projectId, 'video3')
+    assert.equal(reply.agentPublish.label, 'Video 3 pass')
+
+    await routes(
+      { body: { projectId: 'main', tabId: 't1' } },
+      {},
+      { route: 'POST editor-state', root, url: new URL('http://x/') },
+    )
+    assert.equal(reply.agentPublish, null)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

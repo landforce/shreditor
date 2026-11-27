@@ -20,6 +20,7 @@ import { useTimelineStore } from '@/features/editor/deps/timeline-store'
 import { UnsavedChangesDialog } from '../unsaved-changes-dialog'
 import { ManageCutsDialog } from './manage-cuts-dialog'
 import { NewCutDialog } from './new-cut-dialog'
+import { FollowAgentToggle } from './agent-project-switcher'
 
 type Score = { pass: number; warn: number; fail: number } | null | undefined
 
@@ -209,6 +210,8 @@ export const CutSwitcher = memo(function CutSwitcher({
             <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
             {t('cuts.switcher.manage')}
           </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <FollowAgentToggle />
         </DropdownMenuContent>
       </DropdownMenu>
       {newCut}

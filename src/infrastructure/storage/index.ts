@@ -32,6 +32,10 @@ export {
   type CutSummary,
 } from '@/infrastructure/storage/workspace-fs/cuts'
 export {
+  listAgentProjects,
+  type AgentProject,
+} from '@/infrastructure/storage/workspace-fs/agent-projects'
+export {
   readAgentNotes,
   writeAgentNotes,
   type AgentNote,

@@ -6,6 +6,7 @@ import { useTimelineSettingsStore, useTimelineStore } from '@/features/editor/de
 import { useSelectionStore } from '@/shared/state/selection'
 import { isAgentEditLocked } from '@/shared/state/agent-edit-lock'
 import { receiveCutPublish, siblingCutIds } from '@/shared/state/cuts'
+import { agentProjectIds, receiveAgentPublish } from '@/shared/state/agent-projects'
 import { AgentSyncController, type EditorStateReport } from './agent-sync-controller'
 import { useProjectSyncStore } from './sync-store'
 import { receiveAgentActivity } from './agent-activity-store'
@@ -25,8 +26,9 @@ async function send(report: EditorStateReport): Promise<{ saveRequest?: string |
   const res = await fetch(ENDPOINT, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    // The open cut's siblings: the reply says when the agent published into one.
-    body: JSON.stringify({ ...report, cuts: siblingCutIds() }),
+    // The open cut's siblings and the agent's other projects: the reply says
+    // when the agent published into one.
+    body: JSON.stringify({ ...report, cuts: siblingCutIds(), projects: agentProjectIds() }),
     cache: 'no-store',
     keepalive: Boolean(report.closed),
   })
@@ -35,11 +37,13 @@ async function send(report: EditorStateReport): Promise<{ saveRequest?: string |
     saveRequest?: string | null
     agentActivity?: unknown
     cutPublish?: unknown
+    agentPublish?: unknown
   }
   if (report.closed) return reply
   // Whether an agent is mid-pass on this project (the banner and watch mode).
   receiveAgentActivity(reply.agentActivity)
   receiveCutPublish(reply.cutPublish)
+  receiveAgentPublish(reply.agentPublish)
   return reply
 }
 

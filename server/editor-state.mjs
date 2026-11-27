@@ -12,7 +12,8 @@
 // record (see agent-activity.mjs), so an open editor learns about a pass on its
 // next heartbeat. A heartbeat that lists the open cut's siblings (`cuts`, ids)
 // gets `cutPublish` back: the newest pass the agent published into one of
-// them, which the editor switches to (docs/cuts.md).
+// them, which the editor switches to (docs/cuts.md). One that lists the
+// agent's other projects (`projects`, ids) gets `agentPublish` the same way.
 //
 // State is in memory only. A tab that has not reported for STALE_MS is gone.
 import crypto from 'node:crypto'
@@ -107,7 +108,7 @@ function diskRevision(root, resolveInside, projectId) {
 const activityOf = (root, projectId) => effectiveActivity(readActivity(root, projectId))
 
 const MAX_CUTS = 50
-/** The newest publish into the sibling cuts a heartbeat lists, or null. */
+/** The newest publish into the project ids a heartbeat lists (cuts or projects), or null. */
 const cutPublishOf = (root, cuts) =>
   Array.isArray(cuts) ? latestPublish(root, cuts.slice(0, MAX_CUTS)) : null
 
@@ -123,6 +124,7 @@ export function createEditorStateRoutes({ resolveInside, sendJson, readBody }) {
           ...store.report(input),
           agentActivity: activityOf(root, input.projectId),
           cutPublish: cutPublishOf(root, input.cuts),
+          agentPublish: cutPublishOf(root, input.projects),
         })
         return true
       }

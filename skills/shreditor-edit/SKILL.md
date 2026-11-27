@@ -98,6 +98,22 @@ When the user wants their footage cut like a proven video (a VideoDatabase link 
 - **Variants (cuts).** An alternate (another hook, a landscape version, a shorter one) is a new cut, not a pass over the cut the user is reviewing: `shred cut new <id> --label "Hook B"` (`--size 1920x1080` for another aspect: read what it lists to review and fix it in the cut's first pass), then draft, apply, check and publish on the cut's own id as usual; a draft of a cut publishes only into that cut. Name cuts by what differs ("Hook B", "16:9", "30s"), never "v2". Tell the user which cut the pass is in: an editor open on another cut of the group switches to the cut you published to (asking first when it has unsaved edits), and the cut switcher beside the format chip lists them all (`shred cut list <id>`). `shred cut main <cutId>` makes a cut the Main when the user picks it; `shred export <id> --all-cuts` exports every cut. `shred cut remove <cutId> --yes` only when they ask. Details: `references/engine.md`, Cuts.
 - Repeat until they say it's done. Then export if asked: `shred sync <id>`, then `shred export <id>` (native ffmpeg render from the original media when possible, else the browser render; it prints which items went native and which the browser drew; `--codec prores|hevc` for 10-bit masters). The file lands in `<workspace>/projects/<id>/exports/`. Report the final revision, the export path and engine, the last scorecard, what was checked, and anything unresolved.
 
+## Several videos or versions at once
+
+Two requests look alike and are not:
+
+- **Several videos** ("here are files for 3 videos, edit all 3"): one project per video, nothing shared but the footage pool. Catalog everything once (step 2), sort the clips into videos with the user, and agree each video's format and variant in one message (one line each, with its reason). Then `shred new` per video and run the loop on each.
+- **Several versions of one video** ("make a 15s and a 45s", "a 9:16 and a 16:9", "two hooks"): one project, one cut per version (Variants, step 5). Catalog, brief and plan once. Build the version the others come from as Main first (the longest, or the one the user will review first), publish it, then `shred cut new` per version and give each its own passes. A shorter cut is a cut-down of Main, not a new plan.
+
+**Working in parallel.** You may hand projects (several videos) or cuts (once Main's first pass is published) to subagents; each runs the loop on its own id, and revision checks keep their publishes apart. You stay the coordinator:
+
+- The brief to each subagent: load this skill; the one project or cut id it may touch (never another, never a draft it didn't make); the format and variant; the style skill or kit; the catalog path and the media ids for it; the user's request in their words; the plan for that video or what makes this cut differ. It returns its hand-over report (Report format) and its open questions to you rather than asking the user.
+- You talk to the user: agree formats and briefs before fanning out, collect the reports, and give one hand-over with every project or cut, its editor link, the times to watch and the scorecard misses. Questions from subagents go to the user together, once.
+- Dependent work runs in order: cuts of one video only after Main's first pass; a restructure the user asks for lands on Main before its cuts follow.
+- Their feedback comes back per project or cut (`shred changes`, `shred notes`): route each to the subagent or pass for that id.
+
+**What the user sees.** Cuts: the cut switcher beside the format chip lists every version and marks a cut with a new pass. Separate projects: the Videos switcher beside it lists every project an agent worked on in the last 24 hours (one entry per cut group), marked "working" or "new pass". With "Follow agent publishes" on (in both menus, on by default), the editor goes to the cut or project you just published to, asking first when the user has unsaved edits; off, it only marks it. When subagents publish close together, tell the user they may want it off. Name the project and cut each pass is in.
+
 ## Report format (every pass)
 
 Pass label and revision · format and variant · what changed, in a few lines · times to watch · scorecard (fails and warns, each fixed or explained) · checks actually performed (visual, listened, measured, not checked) · placeholders and open questions.
