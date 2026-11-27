@@ -5,6 +5,8 @@ import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/componen
 import { ErrorBoundary } from '@/app/error-boundary'
 import { Button } from '@/components/ui/button'
 import { useEditorStore } from '@/shared/state/editor'
+import { useSelectionStore } from '@/shared/state/selection'
+import { cn } from '@/shared/ui/cn'
 import { importTimeline } from '@/features/editor/deps/timeline-ui'
 import { PreviewArea } from '../preview-area'
 import { MediaSidebar } from '../media-sidebar'
@@ -18,9 +20,8 @@ const LazyConciseContextPanel = lazy(() =>
 const NARROW_BREAKPOINT = 1100
 const WIDE_PREVIEW_WIDTH = 372
 const WIDE_ROW_HEIGHT = 674
-const NARROW_PREVIEW_WIDTH = 240
-const NARROW_ROW_HEIGHT = 396
-const STRIP_HEIGHT = 150
+const NARROW_PREVIEW_WIDTH = 276
+const NARROW_ROW_HEIGHT = 455
 const FALLBACK_SHELL_HEIGHT = 880
 const MIN_ROW_PERCENT = 20
 const MAX_ROW_PERCENT = 80
@@ -38,8 +39,9 @@ function rowPercent(rowHeight: number, shellHeight: number): number {
 
 /**
  * Concise workspace: a CapCut-style review layout for vertical shorts. A 9:16
- * preview and the agent context panel sit above a full-width timeline; below
- * 1100px the media bin collapses into a strip under the timeline.
+ * preview and, beside it, the selection's card over the media bin sit above a
+ * full-width timeline. Below 1100px the row is shorter, so the card takes the
+ * bin's place while something is selected.
  */
 export const ConciseShell = memo(function ConciseShell({ project }: ConciseShellProps) {
   const { t } = useTranslation()
@@ -74,10 +76,16 @@ export const ConciseShell = memo(function ConciseShell({ project }: ConciseShell
   const narrow = size.width < NARROW_BREAKPOINT
   const previewWidth = narrow ? NARROW_PREVIEW_WIDTH : WIDE_PREVIEW_WIDTH
   const rowHeight = narrow ? NARROW_ROW_HEIGHT : WIDE_ROW_HEIGHT
-  // The strip is a fixed-height row of its own below the resizable split.
-  const resizableHeight = (size.height || FALLBACK_SHELL_HEIGHT) - (narrow ? STRIP_HEIGHT : 0)
+  const resizableHeight = size.height || FALLBACK_SHELL_HEIGHT
   const row1Percent = rowPercent(rowHeight, Math.max(resizableHeight, 1))
   const drawerOpen = leftSidebarOpen && activeTab !== 'media'
+  const hasSelection = useSelectionStore(
+    (s) =>
+      s.selectedItemIds.length > 0 ||
+      s.selectedMarkerId !== null ||
+      s.selectedTransitionId !== null,
+  )
+  const cardOnly = narrow && hasSelection
 
   return (
     <div
@@ -90,7 +98,7 @@ export const ConciseShell = memo(function ConciseShell({ project }: ConciseShell
         key={narrow ? 'narrow' : 'wide'}
         direction="vertical"
         className="min-h-0 flex-1"
-        autoSaveId={`editor:concise-layout:${narrow ? 'narrow' : 'wide'}`}
+        autoSaveId={`editor:concise-layout:${narrow ? 'narrow-2' : 'wide'}`}
       >
         <ResizablePanel
           defaultSize={row1Percent}
@@ -108,20 +116,34 @@ export const ConciseShell = memo(function ConciseShell({ project }: ConciseShell
             </div>
 
             <div className="editor-panel flex min-h-0 min-w-0 flex-1 flex-col">
-              <div className={narrow ? 'min-h-0 flex-1' : 'min-h-0 flex-shrink-0 overflow-auto'}>
+              {/* Wide: the selection's card over the media bin. Narrow: the card
+                  while something is selected, else the bin (no room for both). */}
+              <div
+                className={
+                  narrow
+                    ? cardOnly
+                      ? 'min-h-0 flex-1 overflow-auto'
+                      : 'hidden'
+                    : 'min-h-0 flex-shrink-0 overflow-auto'
+                }
+              >
                 <ErrorBoundary level="feature">
                   <Suspense fallback={null}>
-                    <LazyConciseContextPanel hintWhenEmpty={narrow} />
+                    <LazyConciseContextPanel />
                   </Suspense>
                 </ErrorBoundary>
               </div>
-              {!narrow && (
-                <div className="min-h-0 flex-1 border-t border-border">
-                  <ErrorBoundary level="feature">
-                    <ConciseMediaBin layout="panel" />
-                  </ErrorBoundary>
-                </div>
-              )}
+              <div
+                className={cn(
+                  'min-h-0 flex-1',
+                  !narrow && 'border-t border-border',
+                  cardOnly && 'hidden',
+                )}
+              >
+                <ErrorBoundary level="feature">
+                  <ConciseMediaBin />
+                </ErrorBoundary>
+              </div>
             </div>
 
             {drawerOpen && (
@@ -159,14 +181,6 @@ export const ConciseShell = memo(function ConciseShell({ project }: ConciseShell
           </div>
         </ResizablePanel>
       </ResizablePanelGroup>
-
-      {narrow && (
-        <div className="editor-panel flex-shrink-0" style={{ height: STRIP_HEIGHT }}>
-          <ErrorBoundary level="feature">
-            <ConciseMediaBin layout="strip" />
-          </ErrorBoundary>
-        </div>
-      )}
     </div>
   )
 })

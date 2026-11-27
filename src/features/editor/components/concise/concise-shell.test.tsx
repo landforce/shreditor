@@ -40,10 +40,11 @@ vi.mock('./context-panel', () => ({
   ConciseContextPanel: () => <div data-testid="context-panel" />,
 }))
 vi.mock('./media-bin', () => ({
-  ConciseMediaBin: ({ layout }: { layout: string }) => <div data-testid={`media-bin-${layout}`} />,
+  ConciseMediaBin: () => <div data-testid="media-bin" />,
 }))
 
 import { ConciseShell } from './concise-shell'
+import { useSelectionStore } from '@/shared/state/selection'
 
 const project = { width: 1080, height: 1920, fps: 30 }
 
@@ -78,24 +79,41 @@ describe('ConciseShell', () => {
     vi.unstubAllGlobals()
   })
 
-  it('renders the strip only when narrow', async () => {
+  it('puts the media bin beside the preview when narrow too, with no strip', async () => {
     render(<ConciseShell project={project} />)
     setWidth(740)
 
-    expect(screen.getByTestId('media-bin-strip')).toBeInTheDocument()
-    expect(screen.queryByTestId('media-bin-panel')).not.toBeInTheDocument()
+    expect(screen.getAllByTestId('media-bin')).toHaveLength(1)
     expect(screen.getByTestId('preview-area')).toHaveAttribute('data-compact', 'true')
     expect(screen.getByTestId('preview-area')).toHaveAttribute('data-chrome', 'concise')
     expect(await screen.findByTestId('context-panel')).toBeInTheDocument()
     expect(await screen.findByTestId('timeline')).toBeInTheDocument()
   })
 
-  it('renders the panel bin only when wide', () => {
+  it('narrow: the selection card takes the place of the bin while something is selected', () => {
+    render(<ConciseShell project={project} />)
+    setWidth(740)
+    const binBox = () => screen.getByTestId('media-bin').closest('.editor-panel > div')!
+    expect(binBox()).not.toHaveClass('hidden')
+    act(() => useSelectionStore.setState({ selectedItemIds: ['clip'] }))
+    expect(binBox()).toHaveClass('hidden')
+    act(() => useSelectionStore.setState({ selectedItemIds: [] }))
+    expect(binBox()).not.toHaveClass('hidden')
+  })
+
+  it('wide: the card stacks over the bin, which stays shown', () => {
+    render(<ConciseShell project={project} />)
+    setWidth(1600)
+    act(() => useSelectionStore.setState({ selectedItemIds: ['clip'] }))
+    expect(screen.getByTestId('media-bin').closest('.editor-panel > div')).not.toHaveClass('hidden')
+    act(() => useSelectionStore.setState({ selectedItemIds: [] }))
+  })
+
+  it('puts the media bin beside the preview when wide', () => {
     render(<ConciseShell project={project} />)
     setWidth(1600)
 
-    expect(screen.getByTestId('media-bin-panel')).toBeInTheDocument()
-    expect(screen.queryByTestId('media-bin-strip')).not.toBeInTheDocument()
+    expect(screen.getAllByTestId('media-bin')).toHaveLength(1)
     expect(screen.getByTestId('preview-area')).toHaveAttribute('data-compact', 'false')
   })
 

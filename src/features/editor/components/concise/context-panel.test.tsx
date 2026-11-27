@@ -60,12 +60,9 @@ describe('ConciseContextPanel', () => {
     select([])
   })
 
-  it('shows nothing with nothing selected, or a hint where the panel has its own room', () => {
-    const { container, unmount } = render(<ConciseContextPanel />)
+  it('shows nothing with nothing selected (the media bin takes the room)', () => {
+    const { container } = render(<ConciseContextPanel />)
     expect(container).toBeEmptyDOMElement()
-    unmount()
-    render(<ConciseContextPanel hintWhenEmpty />)
-    expect(screen.getByTestId('concise-nothing-selected')).toBeInTheDocument()
   })
 
   it('shows the Shot card for a video item, numbered on its track', () => {
