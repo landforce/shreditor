@@ -16,6 +16,8 @@ const SAMPLES = RATE * STEP
 const CLIP_WINDOW = 0.03
 /** Quiet kept at a speech edge longer than this is dead air or a breath. */
 export const MAX_EDGE_QUIET = 0.3
+/** Dead air this long at a cut is a broken cut, not a loose one. */
+const DEAD_AIR = 1.0
 /** A quiet stretch must last this long to be a place to cut. */
 const QUIET_RUN = 0.04
 /** How far to look for a better cut point. */
@@ -135,7 +137,7 @@ function dipVerdict(env, t, problem) {
  * than MAX_EDGE_QUIET of quiet (dead air or a breath), else `pass`. `suggest`
  * is the source second to move the edge to, when there is a better one.
  */
-function judgeRaw(env, thr, kind, t) {
+function judgeRaw(env, thr, kind, t, span) {
   if (kind === 'out') {
     if (anyLoud(env, thr, t, t + CLIP_WINDOW)) {
       const quiet = nextQuiet(env, thr, t, 1)
@@ -147,9 +149,8 @@ function judgeRaw(env, thr, kind, t) {
         }
       return dipVerdict(env, t, 'cuts off sound')
     }
-    const kept = quietRun(env, thr, t, -1)
-    if (kept > MAX_EDGE_QUIET)
-      return { status: 'warn', problem: 'keeps quiet', quiet: kept, suggest: t - kept + PAD_AFTER }
+    const kept = quietRun(env, thr, t, -1, span)
+    if (kept > MAX_EDGE_QUIET) return keptQuiet(kept, span, t - kept + PAD_AFTER)
     return { status: 'pass' }
   }
   if (anyLoud(env, thr, t - CLIP_WINDOW, t)) {
@@ -162,18 +163,33 @@ function judgeRaw(env, thr, kind, t) {
       }
     return dipVerdict(env, t, 'starts mid-sound')
   }
-  const kept = quietRun(env, thr, t, 1)
-  if (kept > MAX_EDGE_QUIET)
-    return { status: 'warn', problem: 'keeps quiet', quiet: kept, suggest: t + kept - PAD_BEFORE }
+  const kept = quietRun(env, thr, t, 1, span)
+  if (kept > MAX_EDGE_QUIET) return keptQuiet(kept, span, t + kept - PAD_BEFORE)
   return { status: 'pass' }
+}
+
+/**
+ * Quiet kept at an edge: a whole clip of it is dead air to remove (no edge
+ * fixes it), over DEAD_AIR fails, else it's loose (warn).
+ */
+function keptQuiet(kept, span, suggest) {
+  if (kept >= span - STEP * 2)
+    return {
+      status: 'fail',
+      problem: 'whole clip is quiet',
+      quiet: kept,
+      suggest: null,
+      quietClip: true,
+    }
+  return { status: kept > DEAD_AIR ? 'fail' : 'warn', problem: 'keeps quiet', quiet: kept, suggest }
 }
 
 /** A cut this close to the better point is tight, not broken. */
 const TIGHT = 0.05
 
 /** judgeRaw, with a miss of TIGHT or less a warning ("tight") instead of a fail. */
-export function judgeEdge(env, thr, kind, t) {
-  const verdict = judgeRaw(env, thr, kind, t)
+export function judgeEdge(env, thr, kind, t, span = 2) {
+  const verdict = judgeRaw(env, thr, kind, t, span)
   if (
     verdict.status === 'fail' &&
     verdict.suggest != null &&
@@ -290,10 +306,16 @@ export function analyzeSpeechCuts(project, { mediaById, mediaFile, wordsOf, fps 
       words: wordsAround(wordsOf(item.mediaId), t),
     }
     if (!a) return { ...base, status: 'na' }
-    const verdict = judgeEdge(a.env, a.thr, kind, t)
-    const suggestFrame =
-      verdict.suggest == null ? null : Math.max(0, Math.round(verdict.suggest * srcFps))
-    return { ...base, ...verdict, thr: a.thr, suggestFrame }
+    // Quiet is measured only inside what the clip keeps.
+    const span = Math.abs(
+      edgeSec(item, 'out', mediaById, fps) - edgeSec(item, 'in', mediaById, fps),
+    )
+    const verdict = judgeEdge(a.env, a.thr, kind, t, span)
+    const step = (srcFps * (item.speed || 1)) / fps
+    const reach = reachable(a.env, t, verdict.suggest, srcFps, step)
+    if (reach.stay && verdict.status === 'warn' && /tight/.test(verdict.problem))
+      return { ...base, status: 'pass', note: 'within a frame of the best point', thr: a.thr }
+    return { ...base, ...verdict, thr: a.thr, suggestFrame: reach.frame }
   }
   const rows = speechRows(items).map((row) => ({
     frame: row.frame,
@@ -307,6 +329,51 @@ export function analyzeSpeechCuts(project, { mediaById, mediaFile, wordsOf, fps 
     envelopes: cache,
     summary: { edges: edges.length, fail: count('fail'), warn: count('warn'), na: count('na') },
   }
+}
+
+/**
+ * One `rippleEdge` op per flagged edge that has a better point: the clip's
+ * edge goes to that source frame and everything after it moves with it (its
+ * linked video too). A clip that is all quiet gets one `rippleDelete` instead. Ops name absolute source frames, so their order doesn't
+ * matter. `callerId` says which cut and why.
+ */
+export function speechFixOps(result) {
+  const ops = []
+  const deleted = new Set()
+  for (const [i, row] of result.rows.entries())
+    for (const e of [row.out, row.in]) {
+      if (e?.quietClip && !deleted.has(e.itemId)) {
+        deleted.add(e.itemId)
+        ops.push({ callerId: `cut${i + 1}-quiet-clip`, op: 'rippleDelete', id: e.itemId })
+      }
+      if (deleted.has(e?.itemId)) continue
+      if (!e || (e.status !== 'fail' && e.status !== 'warn') || e.suggestFrame == null) continue
+      if (e.suggestFrame === Math.round(e.sec * e.srcFps)) continue
+      ops.push({
+        callerId: `cut${i + 1}-${e.kind}-${e.status}`,
+        op: 'rippleEdge',
+        id: e.itemId,
+        edge: e.kind === 'in' ? 'start' : 'end',
+        sourceFrame: e.suggestFrame,
+      })
+    }
+  return ops
+}
+
+/**
+ * The suggested point as a source frame the edge can actually reach: a clip
+ * moves in whole timeline frames, `step` source frames each. Of the two
+ * reachable frames around the suggestion, the quieter. `stay` when that is
+ * where the edge already is.
+ */
+function reachable(env, t, suggest, srcFps, step) {
+  if (suggest == null) return { frame: null, stay: false }
+  const now = t * srcFps
+  const k = (suggest * srcFps - now) / step
+  const level = (frame) => env[idx(frame / srcFps)] ?? -120
+  const [a, b] = [Math.floor(k), Math.ceil(k)].map((n) => Math.max(0, Math.round(now + n * step)))
+  const frame = level(a) <= level(b) ? a : b
+  return { frame, stay: frame === Math.round(now) }
 }
 
 const clock = (frames, fps) => {
@@ -327,6 +394,8 @@ function describeEdge(e) {
       : `; move ${field} ${now} → ${e.suggestFrame} (${e.suggestFrame - now >= 0 ? '+' : ''}${e.suggestFrame - now} f, ${Math.round((e.suggestFrame / e.srcFps - e.sec) * 1000)} ms)`
   if (e.status === 'na') return `${e.kind} ${e.itemId}: couldn't read the audio`
   if (e.status === 'pass') return null
+  if (e.quietClip)
+    return `${e.kind} ${e.itemId}: the whole clip is quiet (dead air, no speech): remove it with rippleDelete`
   if (e.problem === 'keeps quiet')
     return `${e.kind} ${e.itemId} ${words}: keeps ${Math.round(e.quiet * 1000)} ms of quiet (dead air or a breath)${move}`
   if (e.suggestFrame == null)
@@ -355,7 +424,7 @@ export function printSpeechCuts(say, result, fps, { numbered = false } = {}) {
   }
   if (summary.fail || summary.warn)
     say(
-      '  Fix each with updateItem on the clip (sourceStart/sourceEnd, then durationInFrames and the clips after it), and check again. A FAIL is a word cut off or started mid-sound: never publish one.',
+      '  Fix each with one rippleEdge op ({ op: "rippleEdge", id, edge: "start"|"end", sourceFrame }): the edge moves and everything after it follows (shred waveform --fix writes them all). A FAIL is a word cut off or started mid-sound: never publish one.',
     )
 }
 

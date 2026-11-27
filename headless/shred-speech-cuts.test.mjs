@@ -69,6 +69,18 @@ test('running speech: a cut in the dip between words passes, beside it fails', (
   assert.ok(Math.abs(v.suggest - 1.005) < 0.02, `suggest ${v.suggest}`)
 })
 
+test('quiet is measured inside the clip: all quiet is dead air to delete, over 1 s fails', () => {
+  const env = envelope(4, [[0.2, 0.5, -20]])
+  // A clip of 1.0-1.5 s keeps only quiet.
+  const whole = judgeEdge(env, THR, 'in', 1.0, 0.5)
+  assert.equal(whole.status, 'fail')
+  assert.equal(whole.quietClip, true)
+  // 1.5 s of quiet after the word, inside a 2 s clip: dead air.
+  assert.equal(judgeEdge(env, THR, 'out', 2.0, 1.9).status, 'fail')
+  // 0.5 s: loose.
+  assert.equal(judgeEdge(env, THR, 'out', 1.0, 1.0).status, 'warn')
+})
+
 test('a miss of 50 ms or less is tight (warn), not broken', () => {
   const env = envelope(3, [[0.5, 1.0, -20]])
   const v = judgeEdge(env, THR, 'out', 0.99)

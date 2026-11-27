@@ -77,6 +77,7 @@ import { buildLutEffect, type HeadlessLutFile } from './lut-op'
 import { linkedTimingFollowers } from './linked-timing'
 import { removeItemsOp, runMarkerOp } from './marker-ops'
 import { runReplaceMediaOp } from './replace-media-op'
+import { runRippleDelete, runRippleEdge } from './ripple-edge-op'
 import { runSpeedRampOp, speedUpdateTiming, type SpeedRampOperationName } from './speed-ramp-ops'
 import { runCutoutOp } from './cutout-op'
 
@@ -91,6 +92,8 @@ export type EditOperationName =
   | 'split'
   | 'trimStart'
   | 'trimEnd'
+  | 'rippleEdge'
+  | 'rippleDelete'
   | 'addTransition'
   | 'updateTransition'
   | 'removeTransition'
@@ -284,6 +287,18 @@ function requireItem(id: string, field = 'id'): TimelineItem {
   const item = useItemsStore.getState().itemById[id]
   if (!item) throw new Error(`${field}: item "${id}" does not exist`)
   return item
+}
+
+function rippleEdgeOp(op: Record<string, unknown>) {
+  const id = asString(op.id)
+  const edge = asString(op.edge)
+  const sourceFrame = asNumber(op.sourceFrame)
+  const frames = asNumber(op.frames)
+  if (!id || (edge !== 'start' && edge !== 'end'))
+    throw new Error("rippleEdge requires `id` and `edge` ('start' or 'end')")
+  if ((sourceFrame === undefined) === (frames === undefined))
+    throw new Error('rippleEdge takes exactly one of `sourceFrame` and `frames`')
+  return runRippleEdge(requireItem(id), { id, edge, sourceFrame, frames })
 }
 
 function requireTransition(id: string, field = 'id'): Transition {
@@ -561,6 +576,13 @@ function applyOp(op: EditOp): unknown {
       assertTrimPlacement(context, id, 'end', amount)
       trimItemEnd(id, amount)
       return { id }
+    }
+    case 'rippleEdge':
+      return rippleEdgeOp(op)
+    case 'rippleDelete': {
+      const id = asString(op.id)
+      if (!id) throw new Error('rippleDelete requires `id`')
+      return runRippleDelete(requireItem(id))
     }
     case 'addTransition': {
       const left = asString(op.leftClipId)

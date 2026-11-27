@@ -289,6 +289,34 @@ const cases = [
     failure: { op: 'trimEnd', id: 'missing', amount: 5 },
   },
   {
+    name: 'rippleEdge',
+    // Shorten the left clip's tail by 5 frames: the right clip closes up and
+    // the title spanning the cut on the sync-locked track gets 5 frames shorter.
+    op: { op: 'rippleEdge', id: 'clip-left', edge: 'end', sourceFrame: 25 },
+    assert: (project) => {
+      const [left, right, title] = ['clip-left', 'clip-right', 'text-1'].map((id) =>
+        item(project, id),
+      )
+      assert.deepEqual(
+        [left.durationInFrames, left.sourceEnd, right.from, title.durationInFrames],
+        [25, 25, 25, 85],
+      )
+    },
+    failure: { op: 'rippleEdge', id: 'text-1', edge: 'end', frames: 5 },
+  },
+  {
+    name: 'rippleDelete',
+    // Remove the left clip: the right clip moves to 0 and the title loses the 30 frames it covered.
+    op: { op: 'rippleDelete', id: 'clip-left' },
+    assert: (project) => {
+      const [left, right, title] = ['clip-left', 'clip-right', 'text-1'].map((id) =>
+        item(project, id),
+      )
+      assert.deepEqual([left, right.from, title.durationInFrames], [undefined, 0, 60])
+    },
+    failure: { op: 'rippleDelete', id: 'missing' },
+  },
+  {
     name: 'addTransition',
     op: {
       op: 'addTransition',
@@ -683,11 +711,28 @@ const cases = [
   },
   {
     name: 'addCutoutStroke',
-    op: { op: 'addCutoutStroke', id: 'clip-left', tool: 'smartEraser', points: [[0.4, 0.8], [0.6, 0.8]], at: 0.5 },
+    op: {
+      op: 'addCutoutStroke',
+      id: 'clip-left',
+      tool: 'smartEraser',
+      points: [
+        [0.4, 0.8],
+        [0.6, 0.8],
+      ],
+      at: 0.5,
+    },
     // Stored only: the smart region is tracked before a render or by shred cutout.
     assert: (project) =>
       assert.deepEqual(item(project, 'clip-left')?.cutout?.strokes, [
-        { tool: 'smartEraser', at: 0.5, size: 0.03, points: [[0.4, 0.8], [0.6, 0.8]] },
+        {
+          tool: 'smartEraser',
+          at: 0.5,
+          size: 0.03,
+          points: [
+            [0.4, 0.8],
+            [0.6, 0.8],
+          ],
+        },
       ]),
     failure: { op: 'addCutoutStroke', id: 'text-1', tool: 'brush', points: [[0.5, 0.5]], at: 0 },
   },

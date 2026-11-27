@@ -106,10 +106,11 @@
 //   shred apply <id> <ops.json>          apply an op batch atomically (revision-checked)
 //   shred frames <id> --at 30,95,... [--out grid.jpg] [--size 270x480]
 //                                        render saved frames and tile them for review
-//   shred waveform <id> [--out waveform.png]
+//   shred waveform <id> [--out waveform.png] [--fix ops.json]
 //                                        every cut in speech drawn on its waveform (16 rows per sheet),
 //                                        each edge judged on the audio: in sound (FAIL), keeping dead
-//                                        air or a breath (WARN), with the source frame to move it to
+//                                        air or a breath (WARN), with the source frame to move it to;
+//                                        --fix writes a rippleEdge op per flagged edge for shred apply
 //   shred check <id> [--json] [--frames]            the format scorecard: rules and targets, pass/warn/fail, with
 //                                        frame ranges to look at; numbers are guidelines (warn), format-defining rules and kit musts
 //                                        can fail (exit 1); --frames renders every flagged frame into one
@@ -234,7 +235,12 @@ import { describeTarget, scoreProject, trackRole } from '../../../formats/scorec
 import { suggestFormat } from '../../../formats/suggest.mjs'
 import { qcMedia } from './qc.mjs'
 import { flaggedFrames } from './check-frames.mjs'
-import { analyzeSpeechCuts, printSpeechCuts, renderSpeechSheets } from './speech-cuts.mjs'
+import {
+  analyzeSpeechCuts,
+  printSpeechCuts,
+  renderSpeechSheets,
+  speechFixOps,
+} from './speech-cuts.mjs'
 import { wordsReader } from './performance.mjs'
 import { stylesCommands } from './styles.mjs'
 import { kitCheck, kitCommands, printKitCheck } from './kit.mjs'
@@ -301,6 +307,7 @@ const { values: opt, positionals } = parseArgs({
     project: { type: 'string' },
     at: { type: 'string' },
     out: { type: 'string' },
+    fix: { type: 'string' },
     size: { type: 'string' },
     name: { type: 'string' },
     fps: { type: 'string' },
@@ -2115,6 +2122,14 @@ const commands = {
       'Each row is one cut, top to bottom in play order. Left: the outgoing clip up to its out-point; right: the incoming clip from its in-point. Dimmed audio is trimmed off. Cut line: white ok, red in sound, orange keeping quiet; green: a better cut point. Yellow ticks (top): transcript word starts; cyan (bottom): word ends. Trust the waveform over the ticks.',
     )
     printSpeechCuts(say, result, project.metadata?.fps ?? 30, { numbered: true })
+    if (opt.fix) {
+      const ops = speechFixOps(result)
+      const file = path.resolve(opt.fix)
+      fs.writeFileSync(file, `${JSON.stringify(ops, null, 2)}\n`)
+      say(
+        `\nFix ops: ${file}  (${ops.length} rippleEdge op(s), one per flagged edge with a better point: FAILs and WARNs). Drop any WARN that is a deliberate pause, then: shred apply ${id} ${path.basename(file)}, and run shred waveform again.`,
+      )
+    }
     if (result.summary.fail) process.exitCode = 1
   },
 

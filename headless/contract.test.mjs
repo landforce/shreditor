@@ -30,6 +30,8 @@ const samples = {
   split: { op: 'split', id: 'i', frame: 1 },
   trimStart: { op: 'trimStart', id: 'i', amount: 1 },
   trimEnd: { op: 'trimEnd', id: 'i', amount: 1 },
+  rippleEdge: { op: 'rippleEdge', id: 'i', edge: 'end', sourceFrame: 25 },
+  rippleDelete: { op: 'rippleDelete', id: 'i' },
   addTransition: {
     op: 'addTransition',
     leftClipId: 'a',
@@ -131,7 +133,17 @@ const samples = {
   },
   clearSpeedRamp: { op: 'clearSpeedRamp', id: 'c' },
   setCutout: { op: 'setCutout', id: 'c', enabled: true, subject: 'person', feather: 2 },
-  addCutoutStroke: { op: 'addCutoutStroke', id: 'c', tool: 'smartEraser', points: [[0.4, 0.8], [0.6, 0.8]], size: 0.04, at: 1.5 },
+  addCutoutStroke: {
+    op: 'addCutoutStroke',
+    id: 'c',
+    tool: 'smartEraser',
+    points: [
+      [0.4, 0.8],
+      [0.6, 0.8],
+    ],
+    size: 0.04,
+    at: 1.5,
+  },
   clearCutoutStrokes: { op: 'clearCutoutStrokes', id: 'c' },
 }
 

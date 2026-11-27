@@ -193,6 +193,17 @@ const opSchemas = [
   z.object({ op: z.literal('trimEnd'), id, amount: positiveFrames }).strict(),
   z
     .object({
+      op: z.literal('rippleEdge'),
+      id,
+      edge: z.enum(['start', 'end']),
+      // One of: the source frame to move the edge to, or signed timeline frames (+ = longer).
+      sourceFrame: z.number().int().nonnegative().optional(),
+      frames: z.number().int().optional(),
+    })
+    .strict(),
+  z.object({ op: z.literal('rippleDelete'), id }).strict(),
+  z
+    .object({
       op: z.literal('addTransition'),
       leftClipId: id,
       rightClipId: id,
@@ -339,6 +350,8 @@ export const EDIT_OPERATION_NAMES = [
   'split',
   'trimStart',
   'trimEnd',
+  'rippleEdge',
+  'rippleDelete',
   'addTransition',
   'updateTransition',
   'removeTransition',
