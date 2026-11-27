@@ -657,6 +657,39 @@ const shreditorCli = (args) => {
 const key = (tag) => `${tag}-${crypto.randomUUID()}`
 const getProject = (id) => call('GET', `/v1/projects/${encodeURIComponent(id)}`)
 
+/**
+ * A draft is a whole project: once its pass is published or ended, move it to
+ * the editor's Trash (restorable) and forget it, so drafts don't pile up in
+ * the project list. Best effort: a draft already gone is fine.
+ */
+async function trashDraft(draftId) {
+  try {
+    const { revision } = await getProject(draftId)
+    await call(
+      'POST',
+      `/v1/projects/${encodeURIComponent(draftId)}/trash`,
+      { expectedRevision: revision },
+      { 'Idempotency-Key': key('draft-trash') },
+    )
+  } catch {
+    // Gone already, or the service refused: nothing to clean up.
+  }
+  const drafts = readDrafts()
+  if (drafts[draftId]) {
+    delete drafts[draftId]
+    writeDrafts(drafts)
+  }
+}
+
+/** Earlier drafts of a project (abandoned or refused passes), before a new one. */
+async function trashStaleDrafts(targetId) {
+  const stale = Object.entries(readDrafts())
+    .filter(([, draft]) => draft?.targetId === targetId)
+    .map(([draftId]) => draftId)
+  for (const draftId of stale) await trashDraft(draftId)
+  return stale.length
+}
+
 const notesFile = (id) => path.join(workspace(), 'projects', id, 'agent', 'notes.json')
 
 /** Replace the project's notes file (atomically). */
@@ -1999,6 +2032,9 @@ const commands = {
     const { project, revision } = await getProject(id)
     // Before anything is created: a refused draft must not start a pass.
     const plan = draftPlanGate({ say, opt, workspace }, id, project)
+    // Only the newest draft of a project is live: earlier ones were abandoned.
+    const swept = await trashStaleDrafts(id)
+    if (swept) say(`Moved ${swept} earlier draft(s) of ${id} to the Trash.`)
     const created = await call(
       'POST',
       '/v1/projects',
@@ -2052,6 +2088,7 @@ const commands = {
   async done([id]) {
     if (!id) throw new Error('Pass the draft id (or the project id)')
     const { targetId } = await activity.done(id)
+    if (readDrafts()[id]) await trashDraft(id)
     say(`Pass on ${targetId} ended without publishing; the editor lets the user edit again.`)
   },
 
@@ -2217,6 +2254,8 @@ const commands = {
       printKitCheck(say, kitResult, published.metadata?.fps ?? 30)
       say(`(saved in ${recordPath} as "kit")`)
     }
+    // The pass is in the project now; the draft copy goes to the Trash.
+    await trashDraft(draftId)
   },
 
   async thumbnail([id]) {
