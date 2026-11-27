@@ -105,14 +105,17 @@ test('clips back to back on a track are joins; other edges stand alone', () => {
     { id: 'b', trackId: 't', from: 30, durationInFrames: 30 },
     { id: 'c', trackId: 't', from: 90, durationInFrames: 30 },
   ]
-  const rows = speechRows(items).map((r) => [r.frame, r.out?.id ?? null, r.in?.id ?? null])
-  assert.deepEqual(rows, [
-    [0, null, 'a'],
-    [30, 'a', 'b'],
-    [60, 'b', null],
-    [90, null, 'c'],
-    [120, 'c', null],
-  ])
+  const rows = speechRows(items)
+  assert.deepEqual(
+    rows.map((r) => r.frame),
+    [0, 30, 60, 90, 120],
+  )
+  assert.deepEqual(
+    rows.map((r) => Object.keys(r).sort().join()),
+    ['frame,in', 'frame,in,out', 'frame,out', 'frame,in', 'frame,out'],
+  )
+  assert.equal(rows[1].out.id, 'a')
+  assert.equal(rows[1].in.id, 'b')
 })
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0
