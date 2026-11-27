@@ -265,6 +265,18 @@ Correction is a judgement, not a pipeline step: a clip gets it when you (or the 
 - Listen to what you changed, or say you couldn't: render an `audioOnly` WAV of the range and check it with ffmpeg, and re-run `shred qc` on mastered files.
 - EQ or volume keyframes make native export take its audio from the browser mix (fine; it prints so).
 
+## Speech cuts
+
+`shred waveform <id> [--out wave.png]` and the Speech cuts section of `shred check` (code: `scripts/speech-cuts.mjs`) measure every edge of every speech clip on the original audio: audio items whose media is `speaker` or `voiceover`, or whose track's role is, with transcript words. Ambient audio (b-roll, music) is cut on the picture or the beat and isn't scored here.
+
+- The level is RMS per 10 ms (mono, 8 kHz); "sound" is 15 dB over the clip's noise floor (its 10th percentile), held between -55 and -30 dBFS.
+- **Out-point** (`sourceEnd`): FAIL when sound runs within 30 ms past it (the word is cut off); the fix is the first 40 ms of quiet after it, plus up to 60 ms. WARN when more than 0.3 s of quiet comes before it (dead air or a breath kept); the fix is the end of the speech plus 60 ms.
+- **In-point** (`sourceStart`): FAIL when sound runs within 30 ms before it (it starts mid-sound); the fix is the end of the quiet before it, less up to 40 ms. WARN when more than 0.3 s of quiet follows it.
+- **Running speech** (no 40 ms of quiet within 0.6 s): an edge within 3 dB of the deepest dip within ±150 ms passes (it sits between two words); otherwise it fails and points at the dip. No dip of 8 dB means the edge is inside a word: cut elsewhere.
+- A FAIL whose fix is 50 ms away or less is reported as a WARN (`tight`).
+- Clips back to back on one track are a join (one sheet row: out-point left, in-point right); other starts and ends get their own row. 16 rows per sheet (`wave.png`, `wave-2.png`, ...).
+- `shred check` exits 1 on a Speech cuts FAIL, like a format FAIL. `--json` adds `speechCuts` (`summary`, `rows` with each edge's `status`, `problem`, `sec`, `suggestFrame`).
+
 ## Loudness
 
 Clip `volume` is plain gain (the per-clip limiter only holds peaks), so a loudness target (e.g. -14 LUFS integrated, true peak ≤ -1.5 dBTP) is met on the file, before import:

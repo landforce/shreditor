@@ -106,6 +106,10 @@
 //   shred apply <id> <ops.json>          apply an op batch atomically (revision-checked)
 //   shred frames <id> --at 30,95,... [--out grid.jpg] [--size 270x480]
 //                                        render saved frames and tile them for review
+//   shred waveform <id> [--out waveform.png]
+//                                        every cut in speech drawn on its waveform (16 rows per sheet),
+//                                        each edge judged on the audio: in sound (FAIL), keeping dead
+//                                        air or a breath (WARN), with the source frame to move it to
 //   shred check <id> [--json] [--frames]            the format scorecard: rules and targets, pass/warn/fail, with
 //                                        frame ranges to look at; numbers are guidelines (warn), format-defining rules and kit musts
 //                                        can fail (exit 1); --frames renders every flagged frame into one
@@ -113,6 +117,8 @@
 //                                        (a project with a Video Style Kit adds the kit's rules: Kit section)
 //                                        (a project with a plan adds a Plan section: beats or kept lines
 //                                        missing or out of order, cut lines back in, length drift; warnings only)
+//                                        (speech clips add a Speech cuts section: each cut measured on the audio;
+//                                        one landing in sound fails; shred waveform draws them)
 //   shred kit apply <kit.json|folder> --project <id> [--force]
 //                                        a Video Style Kit: its titles, captions and overlays become
 //                                        kit:* text styles (project and library), the kit is recorded on
@@ -228,6 +234,8 @@ import { describeTarget, scoreProject, trackRole } from '../../../formats/scorec
 import { suggestFormat } from '../../../formats/suggest.mjs'
 import { qcMedia } from './qc.mjs'
 import { flaggedFrames } from './check-frames.mjs'
+import { analyzeSpeechCuts, printSpeechCuts, renderSpeechSheets } from './speech-cuts.mjs'
+import { wordsReader } from './performance.mjs'
 import { stylesCommands } from './styles.mjs'
 import { kitCheck, kitCommands, printKitCheck } from './kit.mjs'
 import {
@@ -930,6 +938,30 @@ async function scoringInputs(project) {
   return { mediaById, transcripts }
 }
 
+/** Speech cuts measured on the original audio (speech-cuts.mjs), or null without speech. */
+async function speechCuts(project, mediaById) {
+  const { resolveMediaFile } = await import('../../../headless/lib/workspace.mjs')
+  const ws = workspace()
+  const wordsOf = wordsReader(ws)
+  const mediaFile = (id) => {
+    try {
+      const file = resolveMediaFile(ws, id, { original: true })
+      return file && fs.existsSync(file) ? file : null
+    } catch {
+      return null
+    }
+  }
+  return {
+    wordsOf,
+    result: analyzeSpeechCuts(project, {
+      mediaById,
+      mediaFile,
+      wordsOf,
+      fps: project.metadata?.fps ?? 30,
+    }),
+  }
+}
+
 const TAG = { pass: 'pass', warn: 'WARN', fail: 'FAIL', info: 'info', na: 'n/a' }
 
 /** Write JSON so a reader (the editor) never sees half a file. */
@@ -1321,6 +1353,7 @@ const commands = {
       : null
     const plan = project.format ? planCheck({ workspace, readDrafts }, id, project) : null
     const template = templateCheck({ workspace, readDrafts }, id, project, inputs.mediaById)
+    const speech = (await speechCuts(project, inputs.mediaById)).result
     if (opt.json)
       say(
         JSON.stringify(
@@ -1330,6 +1363,18 @@ const commands = {
             ...(kit ? { kit } : {}),
             ...(plan ? { plan } : {}),
             ...(template ? { template } : {}),
+            ...(speech
+              ? {
+                  speechCuts: {
+                    summary: speech.summary,
+                    rows: speech.rows.map(({ frame, out, in: inEdge }) => ({
+                      frame,
+                      out: out && { ...out, file: undefined },
+                      in: inEdge && { ...inEdge, file: undefined },
+                    })),
+                  },
+                }
+              : {}),
             ...(editor ? { editor } : {}),
           },
           null,
@@ -1342,9 +1387,10 @@ const commands = {
       printKitCheck(say, kit, project.metadata?.fps ?? 30)
       printPlanCheck(say, plan)
       printTemplateCheck(say, template, project.metadata?.fps ?? 30)
+      printSpeechCuts(say, speech, project.metadata?.fps ?? 30)
       if (opt.frames) await printFlaggedFrames(id, card, kit?.card)
     }
-    if (card?.summary.fail || kit?.card?.summary.fail) process.exitCode = 1
+    if (card?.summary.fail || kit?.card?.summary.fail || speech?.summary.fail) process.exitCode = 1
   },
 
   async catalog(inputs) {
@@ -1865,7 +1911,10 @@ const commands = {
       baseProjectId,
       importFile: (file, projectId) => importOne(file, projectId, 'overlay', { transcribe: false }),
     })[sub]
-    if (!run) throw new Error('Usage: shred motion new|add|render|list|vars, or the library: library|show|save|clone|export|import (see shred help)')
+    if (!run)
+      throw new Error(
+        'Usage: shred motion new|add|render|list|vars, or the library: library|show|save|clone|export|import (see shred help)',
+      )
     await run(rest)
   },
 
@@ -2045,6 +2094,28 @@ const commands = {
       .filter(Number.isFinite)
     const { out, revision } = await renderFrameGrid(id, at, opt.size, opt.out)
     say(`${out}  (frames ${at.join(', ')} of revision ${revision.slice(0, 19)}…; open it and look)`)
+  },
+
+  async waveform([id]) {
+    if (!id) throw new Error('Pass a project or draft id')
+    await warnUnsaved(id)
+    const { project, revision } = await getProject(id)
+    const { mediaById } = await scoringInputs(project)
+    const { result, wordsOf } = await speechCuts(project, mediaById)
+    if (!result)
+      return say(
+        `${id} has no speech clips (speaker or voiceover audio with a transcript): nothing to draw.`,
+      )
+    const sheets = renderSpeechSheets(result, wordsOf, opt.out)
+    for (const sheet of sheets)
+      say(
+        `${sheet.file}  (rows ${sheet.first}-${sheet.last} of revision ${revision.slice(0, 19)}…; open it and look)`,
+      )
+    say(
+      'Each row is one cut, top to bottom in play order. Left: the outgoing clip up to its out-point; right: the incoming clip from its in-point. Dimmed audio is trimmed off. Cut line: white ok, red in sound, orange keeping quiet; green: a better cut point. Yellow ticks (top): transcript word starts; cyan (bottom): word ends. Trust the waveform over the ticks.',
+    )
+    printSpeechCuts(say, result, project.metadata?.fps ?? 30, { numbered: true })
+    if (result.summary.fail) process.exitCode = 1
   },
 
   async publish([draftId, targetId]) {
